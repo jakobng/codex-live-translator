@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Field Translator</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/client/icons/icon-192.png" />
+    <link rel="stylesheet" href="/client/styles.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Field Translator</h1>
+
+      <section class="panel">
+        <button id="settingsToggle" class="secondary settings-toggle" type="button" aria-expanded="false">Show Settings</button>
+        <div id="settingsPanel" class="controls settings-collapsed">
+          <div>
+            <label for="projectName">Project Name</label>
+            <input id="projectName" type="text" value="untitled-shoot" />
+          </div>
+
+          <div>
+            <label for="sourceLang">Source Language Hint</label>
+            <select id="sourceLang">
+              <option value="auto" selected>Auto detect</option>
+              <option value="en">English</option>
+              <option value="ja">Japanese</option>
+              <option value="zh">Mandarin Chinese</option>
+              <option value="nan">Taiwanese Hokkien</option>
+              <option value="hak">Taiwanese Hakka</option>
+              <option value="ami">Amis</option>
+              <option value="tay">Atayal</option>
+              <option value="pwn">Paiwan</option>
+              <option value="ko">Korean</option>
+              <option value="es">Spanish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="it">Italian</option>
+              <option value="pt">Portuguese</option>
+              <option value="ar">Arabic</option>
+              <option value="ru">Russian</option>
+              <option value="hi">Hindi</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="conversationMode">Conversation Mode</label>
+            <select id="conversationMode">
+              <option value="single" selected>One-way translation</option>
+              <option value="two-way">Two-way conversation</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="mode">Capture Mode</label>
+            <select id="mode">
+              <option value="balanced" selected>Accurate (with delay)</option>
+              <option value="latency">Balanced</option>
+              <option value="realtime">Fast</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="targetLang">Target Language</label>
+            <input id="targetLang" type="text" value="en" list="targetLangList" />
+            <datalist id="targetLangList">
+              <option value="en"></option>
+              <option value="ja"></option>
+              <option value="zh"></option>
+              <option value="nan"></option>
+              <option value="hak"></option>
+              <option value="ami"></option>
+              <option value="tay"></option>
+              <option value="pwn"></option>
+              <option value="es"></option>
+              <option value="fr"></option>
+              <option value="de"></option>
+              <option value="it"></option>
+              <option value="pt"></option>
+              <option value="ar"></option>
+              <option value="ru"></option>
+              <option value="hi"></option>
+            </datalist>
+          </div>
+
+          <div class="full-width">
+            <label for="audioDevice">Audio Input</label>
+            <select id="audioDevice">
+              <option value="">Default microphone (system selected)</option>
+            </select>
+            <p class="hint-text">Tip: choose a named USB/wireless mic here if it appears.</p>
+          </div>
+
+          <div class="full-width">
+            <label for="conversationContext">Conversation Context (optional)</label>
+            <textarea
+              id="conversationContext"
+              rows="3"
+              placeholder="Example: market negotiation about location access and timing, with film crew logistics."
+            ></textarea>
+          </div>
+
+          <div class="full-width toggles-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="ttsEnabled" />
+              Read translations aloud
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="autoExport" checked />
+              Auto-export JSON on stop
+            </label>
+          </div>
+        </div>
+
+        <div class="row row-actions">
+          <button id="startBtn" class="primary">Start Session</button>
+          <button id="stopBtn" class="danger" disabled>Stop Session</button>
+          <button id="installBtn" class="secondary" hidden>Install App</button>
+        </div>
+
+        <div class="status-row">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="status" class="status">Idle</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="caption-toolbar">
+          <div id="levelMeter" class="level-meter"><div id="levelBar" class="level-bar"></div></div>
+          <button id="fontDown" class="icon-btn" title="Smaller text">A&minus;</button>
+          <button id="fontUp" class="icon-btn" title="Larger text">A+</button>
+        </div>
+        <div id="captionStage" class="caption-stage">
+          <div id="sourcePane" class="caption-pane pane-source">
+            <div id="sourceLanguageLabel" class="caption-label">Source</div>
+            <div id="liveTranscript" class="caption">Waiting for session start...</div>
+          </div>
+          <button id="swapDirectionBtn" class="swap-direction-fab" type="button">⇄ Switch Speaker</button>
+          <div id="targetPane" class="caption-pane pane-target">
+            <div id="targetLanguageLabel" class="caption-label">Target</div>
+            <div id="liveCaption" class="caption">Waiting for session start...</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="exports">
+          <button id="exportJsonBtn" disabled>Export JSON</button>
+          <button id="exportCsvBtn" disabled>Export CSV</button>
+          <button id="exportSrtBtn" disabled>Export SRT</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Session Log</h2>
+        <div id="logList" class="log"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/client/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: field-translator
+    env: python
+    plan: starter
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: FT_PROVIDER
+        value: mock
