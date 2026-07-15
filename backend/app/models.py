@@ -46,12 +46,64 @@ class TextTranslateRequest(BaseModel):
     source_lang_hint: str = Field(default="auto")
     target_lang: str = Field(default="en")
     conversation_context: str = Field(default="")
+    translate_model: str = Field(default="")
+
+
+class ContextSummarizeRequest(BaseModel):
+    session_id: str
+    new_lines: list[str] = Field(default_factory=list)
+    prev_context: str = Field(default="")
+    prev_glossary: str = Field(default="")
+    manual_context: str = Field(default="")
+    manual_glossary: str = Field(default="")
+    source_lang_hint: str = Field(default="auto")
+    translate_model: str = Field(default="")
+
+
+class ContextSummarizeResponse(BaseModel):
+    context: str
+    glossary: str
 
 
 class RealtimeConnectRequest(BaseModel):
     session_id: str
     offer_sdp: str
     source_lang_hint: str = Field(default="auto")
+    glossary_terms: str = Field(default="")
+
+
+class ProfileUpsertRequest(BaseModel):
+    name: str = Field(default="Untitled profile")
+    glossary_terms: str = Field(default="")
+    context: str = Field(default="")
+    source_lang: str = Field(default="auto")
+    target_lang: str = Field(default="en")
+    default_mode: str = Field(default="balanced")
+
+
+class ProfileResponse(BaseModel):
+    id: str
+    name: str
+    glossary_terms: str
+    context: str
+    source_lang: str
+    target_lang: str
+    default_mode: str
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(slots=True)
+class ProfileRecord:
+    id: str
+    name: str
+    glossary_terms: str
+    context: str
+    source_lang: str
+    target_lang: str
+    default_mode: str
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(slots=True)

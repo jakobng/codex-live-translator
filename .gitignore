@@ -9,6 +9,7 @@ __pycache__/
 *.db
 *.sqlite
 *.sqlite3
+media/
 .pytest_cache/
 node_modules/
 .vscode/

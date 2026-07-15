@@ -3,34 +3,42 @@
 Real-time-ish field translation system for documentary/film shoots.
 
 - Input: phone mic or external wireless receiver into phone.
-- Pipeline: rolling audio chunks -> transcript -> JA/ZH to EN translation.
-- Output: large live captions + rolling session log.
-- Export: JSON / CSV / SRT.
+- Pipeline: rolling audio chunks (or realtime WebRTC) -> transcript -> JA/ZH to EN translation.
+- Output: large live captions + rolling session log + full-screen Monitor view to mount beside the camera LCD.
+- Per-shoot **glossary** (names/places/jargon) fed into the transcription model so proper nouns are spelled correctly.
+- Reusable **shoot profiles** so the glossary, context, languages, and pipeline are set once and reloaded each day.
+- Export: JSON / CSV / SRT, plus a **Shoot Bundle** zip (audio + japanese.txt + english.txt + metadata.json) for searchable, re-transcribable archives.
 
 ## What is implemented
 
 - FastAPI backend with APIs:
   - `POST /v1/session/start`
+  - `GET|POST /v1/profiles`, `PUT|DELETE /v1/profiles/{id}` (reusable shoot profiles)
   - `POST /v1/realtime/connect`
   - `POST /v1/segment/process`
   - `POST /v1/text/translate`
   - `POST /v1/session/end`
+  - `POST /v1/session/{id}/audio` (archive the full-session recording)
   - `GET /v1/session/{id}/export?format=json|csv|srt`
-- SQLite persistence for sessions and segments.
+  - `GET /v1/session/{id}/bundle` (zip of audio + transcripts + metadata)
+- SQLite persistence for sessions, segments, and profiles; audio archived under `FT_MEDIA_DIR`.
 - Provider abstraction:
   - `mock` (default, no external API needed)
   - `openai` (real transcription + translation via API)
+  - `qwen` (Alibaba DashScope: `qwen3-asr-flash` for top Japanese accuracy + `qwen-mt-turbo` translation; chunked pipeline only)
 - Android-friendly web UI (`/`) with:
   - one-tap start/stop
+  - shoot-profile selector (pre-fills glossary, context, languages, pipeline)
+  - glossary box (names/places/jargon) that biases transcription accuracy
   - source language `Auto detect` by default (manual hint optional)
   - optional conversation context box (topic hints for better translation choices)
-  - mode-based capture:
-    - `Fast`: realtime WebRTC path (finalized transcript lines translated via backend)
-    - `Balanced`: 5s chunks
-    - `Accurate (with delay)`: 8s chunks
-  - live translated caption
+  - per-shoot pipeline choice:
+    - `Realtime`: lowest latency (~1–2s) WebRTC path, auto-reconnects on long shoots
+    - `Economical (faster chunked)`: ~4–8s chunks
+    - `Economical (most accurate chunked)`: ~6–12s chunks
+  - live translated caption + full-screen **Monitor view** (white-on-black, screen wake lock)
   - rolling session log
-  - export buttons
+  - export buttons + Shoot Bundle download
 
 ## Quick start
 
@@ -93,15 +101,13 @@ This repo now includes `render.yaml` for easy Render deploy.
 8. Tap **Install App** (or Chrome menu -> **Add to Home screen**).
 9. Launch from home screen and use normally, no laptop server needed.
 
-### Turn on real OpenAI translation in cloud
+### Turn on real transcription and DeepSeek translation in cloud
 
 In Render service settings -> **Environment** add:
 
 - `FT_PROVIDER=openai`
 - `FT_OPENAI_API_KEY=your_key_here`
-- Optional:
-  - `FT_OPENAI_TRANSCRIBE_MODEL=gpt-4o-transcribe`
-  - `FT_OPENAI_TRANSLATE_MODEL=gpt-4.1-mini`
+- `FT_OPENROUTER_API_KEY=your_key_here`
 
 Deploy once more after setting environment variables.
 
@@ -110,6 +116,35 @@ Deploy once more after setting environment variables.
 - `plan: starter` in `render.yaml` keeps the service always on (no idle sleep cold starts).
 - This app currently uses SQLite. On many cloud setups without a persistent disk, old session/export data can be lost after restart/redeploy.
 - For production reliability, use a paid always-on plan and persistent storage.
+
+## Deploy to Fly.io (Tokyo region)
+
+The repo includes a `Dockerfile`, `.dockerignore`, and `fly.toml` (Tokyo `nrt`,
+persistent volume at `/data` for the SQLite DB + audio archive, `/health` check).
+
+```bash
+# 1. Install + sign in (adds a card; a tiny always-on VM is ~$2-4/mo)
+curl -L https://fly.io/install.sh | sh
+fly auth signup        # or: fly auth login
+
+# 2. From the repo root, create the app with your own unique name,
+#    then set the same name in fly.toml `app = "..."`.
+fly apps create my-translator-name
+
+# 3. Persistent storage in Tokyo (holds DB + audio so they survive deploys)
+fly volumes create ft_data --region nrt --size 1
+
+# 4. Your OpenAI key as a secret (never commit it)
+fly secrets set FT_OPENAI_API_KEY="sk-...your key..."
+
+# 5. Deploy, then open
+fly deploy
+fly open
+```
+
+Cost control: `min_machines_running = 1` in `fly.toml` keeps it always-on (no
+cold start). Set it to `0` to scale to zero when idle (near-free, ~2-3s wake-up
+on next open).
 
 ## Provider config
 
@@ -124,13 +159,35 @@ In `backend/.env`:
 ```env
 FT_PROVIDER=openai
 FT_OPENAI_API_KEY=your_key_here
-FT_OPENAI_TRANSCRIBE_MODEL=gpt-4o-transcribe
-FT_OPENAI_TRANSLATE_MODEL=gpt-4.1-mini
+FT_OPENROUTER_API_KEY=your_key_here
 ```
 
 If key is missing while `openai` is selected, app falls back to mock.
 
 Fast mode (Realtime WebRTC) also requires `openai` provider with a valid key.
+
+### Qwen mode (best Japanese accuracy, cheap)
+
+For Japanese shoots, `qwen3-asr-flash` currently has the lowest Japanese error
+rate of any major model, and `qwen-mt-turbo` is a strong, very cheap JA→EN
+translator. The glossary is passed as ASR recognition context, and the Context
+box is passed as the Qwen-MT domain hint. Audio is processed on Alibaba Cloud
+(Singapore by default).
+
+In `backend/.env`:
+
+```env
+FT_PROVIDER=qwen
+FT_QWEN_API_KEY=your_dashscope_key_here
+# optional overrides:
+FT_QWEN_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+FT_QWEN_ASR_MODEL=qwen3-asr-flash
+FT_QWEN_TRANSLATE_MODEL=qwen-mt-turbo
+```
+
+Get the key from Alibaba Cloud **Model Studio**. Qwen powers the chunked
+("Economical") pipelines; the Realtime pipeline still uses the OpenAI provider,
+so set both keys if you want to switch between them per shoot.
 
 ## Audio hookup notes (Rode Wireless Pro)
 
@@ -163,6 +220,8 @@ No direct camera-overlay compositor is implemented in this repo.
 - `started_at_ms` (int)
 - `ended_at_ms` (int)
 - `prior_context_json` (JSON list string, optional)
+- `conversation_context` (string, optional)
+- `glossary_terms` (string, optional; comma/newline-separated names + jargon for transcription biasing)
 - `source_lang_hint` (string, optional)
 - `target_lang` (string, optional)
 - `audio_file` (file)
@@ -174,6 +233,7 @@ No direct camera-overlay compositor is implemented in this repo.
 - `session_id` (string)
 - `offer_sdp` (string)
 - `source_lang_hint` (string, optional)
+- `glossary_terms` (string, optional)
 
 Returns:
 
@@ -200,6 +260,30 @@ Returns:
 cd backend
 pytest -q
 ```
+
+## Cost per shooting day (rough, for hours-every-day filming)
+
+Per 8-hour day, dominated by transcription:
+
+| Pipeline | Model | ~ per hour | ~ per 8-hr day | Latency |
+| --- | --- | --- | --- | --- |
+| Chunked | `qwen3-asr-flash` (Qwen) | competitive* | ~$2–3* | ~3–6s |
+| Chunked | Google Chirp 2 / Chirp 3 | Google Cloud pricing | Google Cloud pricing | ~3–6s |
+| Realtime | realtime transcription | ~$1.00 | ~$8 | ~1–2s |
+
+\*Qwen is billed per token ($35/M input, $0 output); per-minute lands in the
+same ballpark — confirm against your usage.
+
+Translation is negligible on top (DeepSeek V4 Flash). For long days, the chunked pipeline is the economical, robust
+default; switch a specific shoot to Realtime when you need the tightest latency.
+For **Japanese accuracy**, the `qwen` provider (`qwen3-asr-flash`) currently
+leads — see "Qwen mode" above.
+
+> Future option: **Gemini 3.5 Live Translate** (announced 2026-06-09) does live
+> speech→text translation across 70+ languages in a single low-latency stream
+> and would slot into the existing provider abstraction
+> (`backend/app/services/factory.py`) as an alternative realtime backend. Not
+> implemented yet — worth a half-day evaluation.
 
 ## Caveats
 

@@ -20,6 +20,9 @@ class SegmentProcessor(ABC):
         target_lang: str,
         prior_context: list[str],
         conversation_context: str | None = None,
+        glossary_terms: str | None = None,
+        transcribe_model: str | None = None,
+        translate_model: str | None = None,
     ) -> ProcessedSegment:
         raise NotImplementedError
 
@@ -31,5 +34,19 @@ class SegmentProcessor(ABC):
         target_lang: str,
         prior_context: list[str],
         conversation_context: str | None = None,
+        translate_model: str | None = None,
     ) -> str:
         raise NotImplementedError
+
+    async def summarize_context(
+        self,
+        new_lines: list[str],
+        prev_context: str = "",
+        prev_glossary: str = "",
+        manual_context: str = "",
+        manual_glossary: str = "",
+        source_lang: str = "auto",
+        translate_model: str | None = None,
+    ) -> tuple[str, str]:
+        """Return updated (context, glossary). Default: no-op (providers opt in)."""
+        return prev_context, prev_glossary

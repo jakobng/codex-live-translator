@@ -1,0 +1,17 @@
+# Keep the image small and never bake local state or secrets into it.
+**/.venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.git
+.gitignore
+**/.env
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+media/
+backend/media/
+node_modules/
+.claude/
+.pytest_cache/
+*.md

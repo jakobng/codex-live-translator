@@ -17,6 +17,18 @@
       <section class="panel">
         <button id="settingsToggle" class="secondary settings-toggle" type="button" aria-expanded="false">Show Settings</button>
         <div id="settingsPanel" class="controls settings-collapsed">
+          <div class="full-width">
+            <label for="profileSelect">Shoot Profile</label>
+            <div class="profile-row">
+              <select id="profileSelect">
+                <option value="">— No profile —</option>
+              </select>
+              <button id="saveProfileBtn" class="secondary" type="button" title="Save current settings as a reusable profile">Save</button>
+              <button id="deleteProfileBtn" class="secondary" type="button" title="Delete selected profile">Delete</button>
+            </div>
+            <p class="hint-text">Pick a saved shoot to pre-fill the glossary, context, languages, and mode.</p>
+          </div>
+
           <div>
             <label for="projectName">Project Name</label>
             <input id="projectName" type="text" value="untitled-shoot" />
@@ -25,9 +37,12 @@
           <div>
             <label for="sourceLang">Source Language Hint</label>
             <select id="sourceLang">
-              <option value="auto" selected>Auto detect</option>
+              <option value="ja" selected>Japanese</option>
+              <option value="auto">Auto detect</option>
               <option value="en">English</option>
-              <option value="ja">Japanese</option>
+              <option value="lg">Luganda / Ganda</option>
+              <option value="ar-ps">Palestinian Arabic</option>
+              <option value="he">Hebrew</option>
               <option value="zh">Mandarin Chinese</option>
               <option value="nan">Taiwanese Hokkien</option>
               <option value="hak">Taiwanese Hakka</option>
@@ -55,12 +70,32 @@
           </div>
 
           <div>
-            <label for="mode">Capture Mode</label>
+            <label for="mode">Pipeline (per shoot)</label>
             <select id="mode">
-              <option value="balanced" selected>Accurate (with delay)</option>
-              <option value="latency">Balanced</option>
-              <option value="realtime">Fast</option>
+              <option value="balanced" selected>Economical — chunked, most accurate (~6–12s)</option>
+              <option value="latency">Economical — chunked, faster (~4–8s)</option>
+              <option value="realtime">Realtime — lowest latency (~1–2s, higher cost)</option>
             </select>
+            <p class="hint-text">Chunked ≈ $1.5–3 per 8-hr day and very robust. Realtime is ~1–2s but pricier; it auto-reconnects on long shoots.</p>
+          </div>
+
+          <div>
+            <label for="transcribeModel">Transcription model</label>
+            <select id="transcribeModel">
+              <option value="qwen3-asr" selected>Qwen3-ASR — Alibaba (best Japanese)</option>
+              <option value="google-chirp-3">Google Chirp 3 — direct Google (best Palestinian Arabic)</option>
+              <option value="google-chirp-2">Google Chirp 2 — direct Google (best Luganda)</option>
+            </select>
+            <p class="hint-text">Applies to chunked pipelines. Qwen is selected for Japanese, Chirp 3 for Palestinian Arabic, and Chirp 2 for Luganda. Realtime always uses OpenAI.</p>
+          </div>
+
+          <div>
+            <label for="translateModel">Translation model</label>
+            <select id="translateModel">
+              <option value="deepseek-v4-flash" selected>DeepSeek V4 Flash</option>
+              <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+            </select>
+            <p class="hint-text">Switch any time to compare quality in the field.</p>
           </div>
 
           <div>
@@ -81,6 +116,8 @@
               <option value="it"></option>
               <option value="pt"></option>
               <option value="ar"></option>
+              <option value="ar-ps"></option>
+              <option value="he"></option>
               <option value="ru"></option>
               <option value="hi"></option>
             </datalist>
@@ -89,18 +126,29 @@
           <div class="full-width">
             <label for="audioDevice">Audio Input</label>
             <select id="audioDevice">
-              <option value="">Default microphone (system selected)</option>
+              <option value="">Phone mic (built-in)</option>
             </select>
-            <p class="hint-text">Tip: choose a named USB/wireless mic here if it appears.</p>
+            <p class="hint-text">Auto-picks your USB/Rode mic when it's plugged in. Switch to phone mic here if you ever need to.</p>
           </div>
 
           <div class="full-width">
-            <label for="conversationContext">Conversation Context (optional)</label>
+            <label for="glossaryTerms">Glossary — names, places, terms (improves accuracy)</label>
+            <textarea
+              id="glossaryTerms"
+              rows="2"
+              placeholder="e.g. Amina Hassan, Green Valley Clinic, Al Noor District, land-rights project"
+            ></textarea>
+            <p class="hint-text">Add names, organisations, place names, and specialist terms whose spelling matters. Separate entries with commas; use Context below for the wider situation.</p>
+          </div>
+
+          <div class="full-width">
+            <label for="conversationContext">Context &amp; background (optional)</label>
             <textarea
               id="conversationContext"
-              rows="3"
-              placeholder="Example: market negotiation about location access and timing, with film crew logistics."
+              rows="6"
+              placeholder="Example: A community meeting about access to health care. Amina (a nurse) is speaking with Omar (a local organiser). Keep organisation names in English; translate formal titles naturally."
             ></textarea>
+            <p class="hint-text">Briefly describe the setting, speakers and roles, topic, tone, and any translation preferences. This is given to the translator with every line and can be saved in a profile.</p>
           </div>
 
           <div class="full-width toggles-row">
@@ -109,9 +157,14 @@
               Read translations aloud
             </label>
             <label class="toggle-label">
-              <input type="checkbox" id="autoExport" checked />
-              Auto-export JSON on stop
+              <input type="checkbox" id="autoContext" />
+              Auto-build context (beta)
             </label>
+          </div>
+
+          <div class="full-width">
+            <p class="hint-text">Auto-context: every couple of minutes it summarises the conversation so far into a running context + glossary that's fed forward — names and topics accumulate across the whole shoot.</p>
+            <div id="autoContextView" class="auto-context-view" hidden></div>
           </div>
         </div>
 
@@ -130,9 +183,12 @@
       <section class="panel">
         <div class="caption-toolbar">
           <div id="levelMeter" class="level-meter"><div id="levelBar" class="level-bar"></div></div>
+          <button id="testMicBtn" class="icon-btn" title="Check which microphone is active">Mic test</button>
+          <button id="monitorBtn" class="icon-btn" title="Full-screen monitor view">⛶ Monitor</button>
           <button id="fontDown" class="icon-btn" title="Smaller text">A&minus;</button>
           <button id="fontUp" class="icon-btn" title="Larger text">A+</button>
         </div>
+        <div id="micLabel" class="mic-label">Mic: tap “Mic test” to check your Rode, or start a session.</div>
         <div id="captionStage" class="caption-stage">
           <div id="sourcePane" class="caption-pane pane-source">
             <div id="sourceLanguageLabel" class="caption-label">Source</div>
@@ -146,19 +202,87 @@
         </div>
       </section>
 
-      <section class="panel">
-        <div class="exports">
-          <button id="exportJsonBtn" disabled>Export JSON</button>
-          <button id="exportCsvBtn" disabled>Export CSV</button>
-          <button id="exportSrtBtn" disabled>Export SRT</button>
+      <details id="savePanel" class="panel">
+        <summary>Archive &amp; export (optional)</summary>
+        <div class="save-panel-heading">
+          <p class="hint-text">The live translator does not archive recordings or prompt to save transcripts unless you enable an option below.</p>
         </div>
-      </section>
+        <div class="save-preferences">
+          <label class="toggle-label" for="archiveAudio">
+            <input type="checkbox" id="archiveAudio" />
+            Archive the full-session audio on the server
+          </label>
+          <p class="hint-text">Only enable this when you need to re-transcribe or download the original recording later.</p>
+        </div>
+        <div class="save-panel-heading">
+          <h2>Transcript export</h2>
+          <p class="hint-text">Save a readable copy of the original speech and its English translation.</p>
+        </div>
+        <div class="save-preferences">
+          <label class="toggle-label" for="saveAfterRecording">
+            <input type="checkbox" id="saveAfterRecording" />
+            Prompt me to save after each recording
+          </label>
+          <label for="saveDestination">Save to</label>
+          <select id="saveDestination">
+            <option value="ask">Ask me each time</option>
+            <option value="downloads">Browser downloads</option>
+          </select>
+          <p class="hint-text">On iPhone, “Ask me each time” opens the Share sheet so you can choose Save to Files, iCloud Drive, or another app.</p>
+        </div>
+        <div id="savePrompt" class="save-prompt" hidden aria-live="polite">
+          <div>
+            <h3>Transcript ready</h3>
+            <p id="savePromptDetails" class="hint-text">Your transcript is ready to save.</p>
+          </div>
+          <div class="save-prompt-actions">
+            <button id="saveTranscriptNowBtn" class="primary" type="button" disabled>Save Transcript</button>
+            <button id="copyTranscriptBtn" class="secondary" type="button" disabled>Copy Text</button>
+            <button id="dismissSavePromptBtn" class="secondary" type="button">Not now</button>
+          </div>
+        </div>
+        <button id="exportTextBtn" class="primary export-text" disabled>Save Transcript Now</button>
+        <div class="exports">
+          <button id="exportSrtBtn" class="secondary" disabled>Subtitles (SRT)</button>
+          <button id="exportCsvBtn" class="secondary" disabled>Spreadsheet (CSV)</button>
+          <button id="exportJsonBtn" class="secondary" disabled>Data (JSON)</button>
+        </div>
+        <button id="exportBundleBtn" class="secondary export-bundle" disabled>Download Everything (audio + transcripts)</button>
+      </details>
 
       <section class="panel">
         <h2>Session Log</h2>
         <div id="logList" class="log"></div>
       </section>
     </main>
+
+    <div id="monitorOverlay" class="monitor-overlay" hidden>
+      <div class="monitor-status">
+        <span id="monitorConnDot" class="conn-dot"></span>
+        <span id="monitorMic" class="monitor-mic"></span>
+        <div class="monitor-level"><div id="monitorLevelBar" class="level-bar"></div></div>
+        <button id="monitorFontDown" class="monitor-btn" type="button" aria-label="Smaller text">A&minus;</button>
+        <button id="monitorFontUp" class="monitor-btn" type="button" aria-label="Larger text">A+</button>
+        <button id="monitorExitBtn" class="monitor-exit" type="button">Exit ✕</button>
+      </div>
+      <div id="monitorHistory" class="monitor-history">
+        <div class="monitor-line is-current">Monitor view — start a session to read live captions.</div>
+      </div>
+      <button id="monitorJumpBtn" class="monitor-jump" type="button" hidden>↓ Latest</button>
+      <div id="monitorTranscript" class="monitor-transcript"></div>
+    </div>
+
+    <div id="micHelpOverlay" class="mic-help-overlay" hidden>
+      <div class="mic-help-panel">
+        <h2>Microphone blocked</h2>
+        <p id="micHelpIntro"></p>
+        <ol id="micHelpSteps"></ol>
+        <div class="mic-help-actions">
+          <button id="micHelpRetryBtn" class="primary" type="button">Try again</button>
+          <button id="micHelpCloseBtn" class="secondary" type="button">Close</button>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/client/app.js"></script>
   </body>

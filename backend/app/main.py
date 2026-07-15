@@ -1,18 +1,31 @@
+import asyncio
+import io
 import json
 import logging
+import shutil
 import time
 import uuid
+import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
-from .language_support import normalize_source_language_for_transcription
+from .language_support import (
+    build_transcription_prompt,
+    normalize_source_language_for_transcription,
+)
 from .models import (
+    ContextSummarizeRequest,
+    ContextSummarizeResponse,
+    ProfileRecord,
+    ProfileResponse,
+    ProfileUpsertRequest,
     RealtimeConnectRequest,
     SegmentProcessResponse,
     SegmentRecord,
@@ -32,7 +45,53 @@ settings = get_settings()
 store = Store(settings.db_path)
 processor = build_processor(settings)
 
-app = FastAPI(title=settings.app_name)
+
+def cleanup_expired_sessions() -> None:
+    """Drop sessions past the retention window and their archived audio, so
+    the persistent volume never fills up mid-shoot."""
+    if settings.retention_days <= 0:
+        return
+    session_ids = store.delete_sessions_older_than(settings.retention_days)
+    if not session_ids:
+        return
+    freed_bytes = 0
+    media_root = Path(settings.media_dir)
+    for session_id in session_ids:
+        session_dir = media_root / session_id
+        if session_dir.exists():
+            freed_bytes += sum(
+                f.stat().st_size for f in session_dir.rglob("*") if f.is_file()
+            )
+            shutil.rmtree(session_dir, ignore_errors=True)
+    logger.info(
+        "Retention cleanup: removed %d session(s) older than %d days (%.1f MB of media)",
+        len(session_ids),
+        settings.retention_days,
+        freed_bytes / 1_000_000,
+    )
+
+
+async def _retention_loop() -> None:
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        try:
+            cleanup_expired_sessions()
+        except Exception:  # noqa: BLE001
+            logger.exception("Retention cleanup failed")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        cleanup_expired_sessions()
+    except Exception:  # noqa: BLE001
+        logger.exception("Retention cleanup failed")
+    retention_task = asyncio.create_task(_retention_loop())
+    yield
+    retention_task.cancel()
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
 origins = [item.strip() for item in settings.cors_allow_origins.split(",") if item.strip()]
 app.add_middleware(
@@ -94,6 +153,70 @@ async def start_session(request: SessionStartRequest) -> SessionStartResponse:
     return SessionStartResponse(session_id=record.session_id, started_at=record.created_at)
 
 
+def _profile_to_response(record: ProfileRecord) -> ProfileResponse:
+    return ProfileResponse(
+        id=record.id,
+        name=record.name,
+        glossary_terms=record.glossary_terms,
+        context=record.context,
+        source_lang=record.source_lang,
+        target_lang=record.target_lang,
+        default_mode=record.default_mode,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+@app.get("/v1/profiles", response_model=list[ProfileResponse])
+async def list_profiles() -> list[ProfileResponse]:
+    return [_profile_to_response(profile) for profile in store.list_profiles()]
+
+
+@app.post("/v1/profiles", response_model=ProfileResponse)
+async def create_profile(request: ProfileUpsertRequest) -> ProfileResponse:
+    now = utc_now()
+    record = ProfileRecord(
+        id=str(uuid.uuid4()),
+        name=request.name.strip() or "Untitled profile",
+        glossary_terms=request.glossary_terms.strip(),
+        context=request.context.strip(),
+        source_lang=request.source_lang.strip() or "auto",
+        target_lang=request.target_lang.strip() or "en",
+        default_mode=request.default_mode.strip() or "balanced",
+        created_at=now,
+        updated_at=now,
+    )
+    return _profile_to_response(store.upsert_profile(record))
+
+
+@app.put("/v1/profiles/{profile_id}", response_model=ProfileResponse)
+async def update_profile(
+    profile_id: str, request: ProfileUpsertRequest
+) -> ProfileResponse:
+    existing = store.get_profile(profile_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Unknown profile_id")
+    record = ProfileRecord(
+        id=existing.id,
+        name=request.name.strip() or "Untitled profile",
+        glossary_terms=request.glossary_terms.strip(),
+        context=request.context.strip(),
+        source_lang=request.source_lang.strip() or "auto",
+        target_lang=request.target_lang.strip() or "en",
+        default_mode=request.default_mode.strip() or "balanced",
+        created_at=existing.created_at,
+        updated_at=utc_now(),
+    )
+    return _profile_to_response(store.upsert_profile(record))
+
+
+@app.delete("/v1/profiles/{profile_id}")
+async def delete_profile(profile_id: str) -> dict[str, bool]:
+    if not store.delete_profile(profile_id):
+        raise HTTPException(status_code=404, detail="Unknown profile_id")
+    return {"deleted": True}
+
+
 @app.post("/v1/realtime/connect")
 async def connect_realtime(request: RealtimeConnectRequest) -> PlainTextResponse:
     session = store.get_session(request.session_id)
@@ -115,6 +238,9 @@ async def connect_realtime(request: RealtimeConnectRequest) -> PlainTextResponse
     transcribe_lang = normalize_source_language_for_transcription(source_lang)
     if transcribe_lang:
         transcription_config["language"] = transcribe_lang
+    glossary_prompt = build_transcription_prompt(request.glossary_terms, source_lang)
+    if glossary_prompt:
+        transcription_config["prompt"] = glossary_prompt
 
     transcription_session = {
         "type": "transcription",
@@ -176,8 +302,11 @@ async def process_segment(
     ended_at_ms: int = Form(...),
     prior_context_json: str | None = Form(default=None),
     conversation_context: str | None = Form(default=None),
+    glossary_terms: str | None = Form(default=None),
     source_lang_hint: str | None = Form(default=None),
     target_lang: str | None = Form(default=None),
+    transcribe_model: str | None = Form(default=None),
+    translate_model: str | None = Form(default=None),
     audio_file: UploadFile = File(...),
 ) -> SegmentProcessResponse:
     session = store.get_session(session_id)
@@ -197,6 +326,9 @@ async def process_segment(
 
     prior_context = [str(line) for line in prior_context_raw[-settings.max_context_lines :]]
     conversation_context = (conversation_context or "").strip()
+    # Fall back to the freeform context when no distilled glossary is supplied,
+    # so existing clients still get some name biasing for transcription.
+    glossary_terms = (glossary_terms or "").strip() or conversation_context
 
     chosen_source_lang = (source_lang_hint or session.source_lang_hint or "auto").strip()
     chosen_target_lang = (target_lang or session.target_lang or "en").strip()
@@ -214,6 +346,9 @@ async def process_segment(
             target_lang=chosen_target_lang,
             prior_context=prior_context,
             conversation_context=conversation_context,
+            glossary_terms=glossary_terms,
+            transcribe_model=transcribe_model,
+            translate_model=translate_model,
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("segment processing failed")
@@ -275,6 +410,7 @@ async def translate_text(request: TextTranslateRequest) -> SegmentProcessRespons
             target_lang=chosen_target_lang,
             prior_context=prior_context,
             conversation_context=conversation_context,
+            translate_model=request.translate_model or None,
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("text translation failed")
@@ -306,6 +442,31 @@ async def translate_text(request: TextTranslateRequest) -> SegmentProcessRespons
     )
 
 
+@app.post("/v1/context/summarize", response_model=ContextSummarizeResponse)
+async def summarize_context(request: ContextSummarizeRequest) -> ContextSummarizeResponse:
+    session = store.get_session(request.session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    if not request.new_lines:
+        return ContextSummarizeResponse(
+            context=request.prev_context, glossary=request.prev_glossary
+        )
+    try:
+        context, glossary = await processor.summarize_context(
+            new_lines=[str(line) for line in request.new_lines],
+            prev_context=request.prev_context,
+            prev_glossary=request.prev_glossary,
+            manual_context=request.manual_context,
+            manual_glossary=request.manual_glossary,
+            source_lang=request.source_lang_hint,
+            translate_model=request.translate_model or None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("context summarize failed")
+        raise HTTPException(status_code=502, detail=f"Provider failed: {exc}") from exc
+    return ContextSummarizeResponse(context=context, glossary=glossary)
+
+
 @app.post("/v1/session/end", response_model=SessionEndResponse)
 async def end_session(request: SessionEndRequest) -> SessionEndResponse:
     session = store.end_session(request.session_id)
@@ -326,7 +487,7 @@ async def end_session(request: SessionEndRequest) -> SessionEndResponse:
 @app.get("/v1/session/{session_id}/export")
 async def export_session(
     session_id: str,
-    format: str = Query(default="json", pattern="^(json|csv|srt)$"),
+    format: str = Query(default="json", pattern="^(json|csv|srt|txt)$"),
 ):
     session = store.get_session(session_id)
     if not session:
@@ -346,6 +507,16 @@ async def export_session(
             },
         )
 
+    if format == "txt":
+        payload = store.export_transcript_text(session_id)
+        return PlainTextResponse(
+            payload,
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{session_id}-transcript.txt"',
+            },
+        )
+
     payload = store.export_srt(session_id)
     return PlainTextResponse(
         payload,
@@ -353,6 +524,66 @@ async def export_session(
         headers={
             "Content-Disposition": f'attachment; filename="{session_id}.srt"',
         },
+    )
+
+
+def _audio_extension(content_type: str | None) -> str:
+    value = (content_type or "").lower()
+    if "ogg" in value:
+        return "ogg"
+    if "wav" in value:
+        return "wav"
+    if "mp4" in value or "m4a" in value:
+        return "m4a"
+    return "webm"
+
+
+def _session_media_dir(session_id: str) -> Path:
+    return Path(settings.media_dir) / session_id
+
+
+@app.post("/v1/session/{session_id}/audio")
+async def upload_session_audio(
+    session_id: str, audio_file: UploadFile = File(...)
+) -> dict[str, object]:
+    session = store.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+
+    audio_bytes = await audio_file.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="audio_file is empty")
+
+    session_dir = _session_media_dir(session_id)
+    session_dir.mkdir(parents=True, exist_ok=True)
+    ext = _audio_extension(audio_file.content_type)
+    target = session_dir / f"audio.{ext}"
+    target.write_bytes(audio_bytes)
+    return {"saved": True, "bytes": len(audio_bytes), "filename": target.name}
+
+
+@app.get("/v1/session/{session_id}/bundle")
+async def export_session_bundle(session_id: str) -> Response:
+    session = store.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("metadata.json", store.export_json(session_id))
+        bundle.writestr("japanese.txt", store.export_source_text(session_id))
+        bundle.writestr("english.txt", store.export_translation_text(session_id))
+        bundle.writestr("transcript.srt", store.export_srt(session_id))
+        session_dir = _session_media_dir(session_id)
+        if session_dir.exists():
+            for audio_path in sorted(session_dir.glob("audio.*")):
+                bundle.write(audio_path, arcname=audio_path.name)
+
+    filename = f"{session.project_name or session_id}-bundle.zip".replace(" ", "_")
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

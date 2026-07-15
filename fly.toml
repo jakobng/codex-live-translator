@@ -1,0 +1,36 @@
+# Fly.io deployment for Codex Live Translator.
+# Globally-unique app name -> your site will be https://<app>.fly.dev
+app = "leo-live-translator"
+primary_region = "nrt"  # Tokyo
+
+[env]
+  FT_PROVIDER = "openai"
+  # Qwen3-ASR and DeepSeek need FT_OPENROUTER_API_KEY. Google Chirp models
+  # need FT_GOOGLE_CLOUD_PROJECT and FT_GOOGLE_SPEECH_SERVICE_ACCOUNT_JSON.
+  # SQLite DB + audio archive live on the persistent volume mounted at /data.
+  FT_DB_PATH = "/data/field_translator.db"
+  FT_MEDIA_DIR = "/data/media"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_start_machines = true
+  auto_stop_machines = "stop"
+  # min = 1  -> always on, no cold start (~$2-4/mo for this VM).
+  # min = 0  -> scale to zero when idle (near-free), ~2-3s wake-up on next open.
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"  # bump to 1024mb if you download very large full-day audio bundles
+
+[mounts]
+  source = "ft_data"
+  destination = "/data"

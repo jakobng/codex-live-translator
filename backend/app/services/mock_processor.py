@@ -11,6 +11,9 @@ class MockProcessor(SegmentProcessor):
         target_lang: str,
         prior_context: list[str],
         conversation_context: str | None = None,
+        glossary_terms: str | None = None,
+        transcribe_model: str | None = None,
+        translate_model: str | None = None,
     ) -> ProcessedSegment:
         size_kb = max(1, len(audio_bytes) // 1024)
         transcript = (
@@ -38,6 +41,7 @@ class MockProcessor(SegmentProcessor):
         target_lang: str,
         prior_context: list[str],
         conversation_context: str | None = None,
+        translate_model: str | None = None,
     ) -> str:
         context_note = ""
         if prior_context:

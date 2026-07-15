@@ -3,10 +3,10 @@ import io
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .models import SegmentRecord, SessionRecord
+from .models import ProfileRecord, SegmentRecord, SessionRecord
 
 
 def utc_now() -> datetime:
@@ -68,6 +68,21 @@ class Store:
                 """
                 CREATE INDEX IF NOT EXISTS idx_segments_session_time
                 ON segments (session_id, t_start_ms)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    glossary_terms TEXT NOT NULL DEFAULT '',
+                    context TEXT NOT NULL DEFAULT '',
+                    source_lang TEXT NOT NULL DEFAULT 'auto',
+                    target_lang TEXT NOT NULL DEFAULT 'en',
+                    default_mode TEXT NOT NULL DEFAULT 'balanced',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
                 """
             )
 
@@ -211,6 +226,31 @@ class Store:
             for row in rows
         ]
 
+    def delete_sessions_older_than(self, days: int) -> list[str]:
+        """Delete sessions (and their segments) whose end — or creation, for
+        sessions that were never cleanly ended — is more than `days` ago.
+        Returns the deleted session ids so callers can remove media files."""
+        if days <= 0:
+            return []
+        cutoff = (utc_now() - timedelta(days=days)).isoformat()
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT session_id FROM sessions WHERE COALESCE(ended_at, created_at) < ?",
+                (cutoff,),
+            ).fetchall()
+            session_ids = [row["session_id"] for row in rows]
+            if session_ids:
+                placeholders = ",".join("?" for _ in session_ids)
+                conn.execute(
+                    f"DELETE FROM segments WHERE session_id IN ({placeholders})",
+                    session_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM sessions WHERE session_id IN ({placeholders})",
+                    session_ids,
+                )
+        return session_ids
+
     def get_segment_count(self, session_id: str) -> int:
         with self._lock, self._connect() as conn:
             row = conn.execute(
@@ -218,6 +258,63 @@ class Store:
                 (session_id,),
             ).fetchone()
         return int(row["count"] if row else 0)
+
+    # ── Shoot profiles ───────────────────────────────────────────────
+
+    def list_profiles(self) -> list[ProfileRecord]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM profiles ORDER BY updated_at DESC"
+            ).fetchall()
+        return [_row_to_profile(row) for row in rows]
+
+    def get_profile(self, profile_id: str) -> ProfileRecord | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()
+        return _row_to_profile(row) if row else None
+
+    def upsert_profile(self, record: ProfileRecord) -> ProfileRecord:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO profiles (
+                    id, name, glossary_terms, context,
+                    source_lang, target_lang, default_mode,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    glossary_terms = excluded.glossary_terms,
+                    context = excluded.context,
+                    source_lang = excluded.source_lang,
+                    target_lang = excluded.target_lang,
+                    default_mode = excluded.default_mode,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    record.id,
+                    record.name,
+                    record.glossary_terms,
+                    record.context,
+                    record.source_lang,
+                    record.target_lang,
+                    record.default_mode,
+                    record.created_at.isoformat(),
+                    record.updated_at.isoformat(),
+                ),
+            )
+        return record
+
+    def delete_profile(self, profile_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM profiles WHERE id = ?",
+                (profile_id,),
+            )
+            return cursor.rowcount > 0
 
     def export_json(self, session_id: str) -> str:
         session = self.get_session(session_id)
@@ -279,6 +376,27 @@ class Store:
             )
         return output.getvalue()
 
+    def export_source_text(self, session_id: str) -> str:
+        segments = self.get_segments(session_id)
+        return "\n".join(seg.transcript_src for seg in segments if seg.transcript_src)
+
+    def export_translation_text(self, session_id: str) -> str:
+        segments = self.get_segments(session_id)
+        return "\n".join(seg.translation_en for seg in segments if seg.translation_en)
+
+    def export_transcript_text(self, session_id: str) -> str:
+        return "\n".join(
+            "\n".join(
+                [
+                    f"{_srt_time(seg.t_start_ms)} --> {_srt_time(seg.t_end_ms)}",
+                    seg.transcript_src,
+                    seg.translation_en,
+                    "",
+                ]
+            )
+            for seg in self.get_segments(session_id)
+        )
+
     def export_srt(self, session_id: str) -> str:
         segments = self.get_segments(session_id)
         lines: list[str] = []
@@ -290,6 +408,20 @@ class Store:
             lines.append(seg.translation_en or seg.transcript_src)
             lines.append("")
         return "\n".join(lines)
+
+
+def _row_to_profile(row: sqlite3.Row) -> ProfileRecord:
+    return ProfileRecord(
+        id=row["id"],
+        name=row["name"],
+        glossary_terms=row["glossary_terms"],
+        context=row["context"],
+        source_lang=row["source_lang"],
+        target_lang=row["target_lang"],
+        default_mode=row["default_mode"],
+        created_at=parse_dt(row["created_at"]) or utc_now(),
+        updated_at=parse_dt(row["updated_at"]) or utc_now(),
+    )
 
 
 def _srt_time(ms: int) -> str:
