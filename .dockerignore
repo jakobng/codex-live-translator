@@ -12,6 +12,8 @@
 media/
 backend/media/
 node_modules/
+benchmark_audio/
+scripts/
 .claude/
 .pytest_cache/
 *.md

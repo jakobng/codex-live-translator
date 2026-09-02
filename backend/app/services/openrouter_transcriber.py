@@ -1,6 +1,4 @@
 import asyncio
-import base64
-import json
 
 import httpx
 
@@ -21,6 +19,20 @@ def audio_format(mime_type: str | None) -> str:
     if "mpeg" in value or "mp3" in value:
         return "mp3"
     return "webm"
+
+
+def multipart_audio_request(
+    model: str,
+    audio_bytes: bytes,
+    mime_type: str,
+    source_lang: str,
+) -> tuple[dict[str, str], dict[str, tuple[str, bytes, str]]]:
+    format_name = audio_format(mime_type)
+    language = normalize_source_language_for_transcription(source_lang)
+    return (
+        {"model": model, **({"language": language} if language else {})},
+        {"file": (f"segment.{format_name}", audio_bytes, mime_type or "audio/webm")},
+    )
 
 
 class OpenRouterTranscriber:
@@ -51,21 +63,10 @@ class OpenRouterTranscriber:
         source_lang: str,
         glossary_terms: str | None = None,
     ) -> str:
-        payload: dict[str, object] = {
-            "model": self.model,
-            "input_audio": {
-                "data": base64.b64encode(audio_bytes).decode("ascii"),
-                "format": audio_format(mime_type),
-            },
-        }
-        transcribe_lang = normalize_source_language_for_transcription(source_lang)
-        if transcribe_lang:
-            payload["language"] = transcribe_lang
-
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        data, files = multipart_audio_request(
+            self.model, audio_bytes, mime_type, source_lang
+        )
+        headers = {"Authorization": f"Bearer {self.api_key}"}
         url = f"{self.base_url}/audio/transcriptions"
         max_attempts = 3
         retry_statuses = {429, 500, 502, 503, 504}
@@ -73,7 +74,7 @@ class OpenRouterTranscriber:
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             for attempt in range(1, max_attempts + 1):
                 response = await client.post(
-                    url, headers=headers, content=json.dumps(payload)
+                    url, headers=headers, data=data, files=files
                 )
                 if response.status_code < 400:
                     body = response.json()

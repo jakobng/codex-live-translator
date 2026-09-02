@@ -49,7 +49,6 @@ class GoogleSpeechTranscriber:
                 "model": selected_model,
                 "features": {
                     "enableAutomaticPunctuation": True,
-                    "enableWordConfidence": True,
                 },
             },
             "content": base64.b64encode(audio_bytes).decode("ascii"),
@@ -73,6 +72,8 @@ class GoogleSpeechTranscriber:
 def _google_language(source_lang: str) -> str:
     normalized = (source_lang or "").strip().lower()
     codes = {
+        "ja": "ja-JP",
+        "ja-jp": "ja-JP",
         "lg": "lg-UG",
         "lg-ug": "lg-UG",
         "ganda": "lg-UG",
@@ -85,7 +86,7 @@ def _google_language(source_lang: str) -> str:
     code = codes.get(normalized)
     if not code:
         raise ValueError(
-            "Google Chirp is available here for Luganda, Palestinian Arabic, and Hebrew."
+            "Google Chirp is available here for Japanese, Luganda, Palestinian Arabic, and Hebrew."
         )
     return code
 

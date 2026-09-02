@@ -82,11 +82,11 @@
           <div>
             <label for="transcribeModel">Transcription model</label>
             <select id="transcribeModel">
-              <option value="qwen3-asr" selected>Qwen3-ASR — Alibaba (best Japanese)</option>
-              <option value="google-chirp-3">Google Chirp 3 — direct Google (best Palestinian Arabic)</option>
+              <option value="qwen3-asr">Qwen3-ASR — Alibaba</option>
+              <option value="google-chirp-3" selected>Google Chirp 3 — direct Google (Japanese + Palestinian Arabic)</option>
               <option value="google-chirp-2">Google Chirp 2 — direct Google (best Luganda)</option>
             </select>
-            <p class="hint-text">Applies to chunked pipelines. Qwen is selected for Japanese, Chirp 3 for Palestinian Arabic, and Chirp 2 for Luganda. Realtime always uses OpenAI.</p>
+            <p class="hint-text">Applies to chunked pipelines. Chirp 3 is selected for Japanese and Palestinian Arabic; Chirp 2 for Luganda. Realtime always uses OpenAI.</p>
           </div>
 
           <div>

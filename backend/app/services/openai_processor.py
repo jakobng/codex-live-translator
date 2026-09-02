@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import json
 
 import httpx
@@ -11,7 +10,7 @@ from ..language_support import (
     parse_two_way_target,
 )
 from .model_registry import resolve_transcribe, resolve_translate
-from .openrouter_transcriber import audio_format
+from .openrouter_transcriber import audio_format, multipart_audio_request
 from .provider_base import ProcessedSegment, SegmentProcessor
 from .google_speech_transcriber import GoogleSpeechTranscriber
 
@@ -158,26 +157,15 @@ class OpenAIProcessor(SegmentProcessor):
         mime_type: str,
         source_lang: str,
     ) -> str:
-        payload: dict[str, object] = {
-            "model": model,
-            "input_audio": {
-                "data": base64.b64encode(audio_bytes).decode("ascii"),
-                "format": audio_format(mime_type),
-            },
-        }
-        transcribe_lang = normalize_source_language_for_transcription(source_lang)
-        if transcribe_lang:
-            payload["language"] = transcribe_lang
-        headers = {
-            "Authorization": f"Bearer {self.openrouter_api_key}",
-            "Content-Type": "application/json",
-        }
+        data, files = multipart_audio_request(model, audio_bytes, mime_type, source_lang)
+        headers = {"Authorization": f"Bearer {self.openrouter_api_key}"}
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             response = await self._post_with_retry(
                 client=client,
                 url=f"{self.openrouter_base_url}/audio/transcriptions",
                 headers=headers,
-                content=json.dumps(payload),
+                data=data,
+                files=files,
             )
         text = str(response.json().get("text", "")).strip()
         if not text:

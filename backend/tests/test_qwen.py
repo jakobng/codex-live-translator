@@ -103,9 +103,23 @@ def test_openrouter_audio_format_mapping():
     assert openrouter.audio_format(None) == "webm"
 
 
+def test_openrouter_transcription_uses_multipart_file_upload():
+    openrouter = importlib.import_module("app.services.openrouter_transcriber")
+    data, files = openrouter.multipart_audio_request(
+        "qwen/qwen3-asr-flash-2026-02-10", b"audio", "audio/wav", "ja"
+    )
+
+    assert data == {
+        "model": "qwen/qwen3-asr-flash-2026-02-10",
+        "language": "ja",
+    }
+    assert files == {"file": ("segment.wav", b"audio", "audio/wav")}
+
+
 def test_google_chirp_uses_dialect_aware_language_codes():
     google_speech = importlib.import_module("app.services.google_speech_transcriber")
 
+    assert google_speech._google_language("ja") == "ja-JP"
     assert google_speech._google_language("lg") == "lg-UG"
     assert google_speech._google_language("ar-ps") == "ar-PS"
     assert google_speech._google_language("he") == "iw-IL"

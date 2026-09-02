@@ -296,7 +296,7 @@ function applyLanguageDefaultTranscribeModel() {
     return;
   }
   const source = (els.sourceLang.value || "").trim().toLowerCase();
-  const defaults = { lg: "google-chirp-2", "ar-ps": "google-chirp-3", he: "google-chirp-3" };
+  const defaults = { ja: "google-chirp-3", lg: "google-chirp-2", "ar-ps": "google-chirp-3", he: "google-chirp-3" };
   const defaultModel = defaults[source];
   const shouldUseLanguageDefault =
     Boolean(defaultModel) &&
