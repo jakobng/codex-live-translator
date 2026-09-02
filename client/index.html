@@ -40,7 +40,6 @@
               <option value="ja" selected>Japanese</option>
               <option value="auto">Auto detect</option>
               <option value="en">English</option>
-              <option value="lg">Luganda / Ganda</option>
               <option value="ar-ps">Palestinian Arabic</option>
               <option value="he">Hebrew</option>
               <option value="zh">Mandarin Chinese</option>
@@ -82,11 +81,9 @@
           <div>
             <label for="transcribeModel">Transcription model</label>
             <select id="transcribeModel">
-              <option value="qwen3-asr">Qwen3-ASR — Alibaba</option>
-              <option value="google-chirp-3" selected>Google Chirp 3 — direct Google (Japanese + Palestinian Arabic)</option>
-              <option value="google-chirp-2">Google Chirp 2 — direct Google (best Luganda)</option>
+              <option value="qwen3-asr" selected>Qwen3-ASR — Alibaba</option>
             </select>
-            <p class="hint-text">Applies to chunked pipelines. Chirp 3 is selected for Japanese and Palestinian Arabic; Chirp 2 for Luganda. Realtime always uses OpenAI.</p>
+            <p class="hint-text">Applies to chunked pipelines. Realtime always uses OpenAI.</p>
           </div>
 
           <div>

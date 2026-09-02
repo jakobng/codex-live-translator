@@ -28,13 +28,6 @@ class Settings(BaseSettings):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_transcribe_model: str = "qwen/qwen3-asr-flash-2026-02-10"
 
-    # Google Cloud Speech-to-Text v2. Used for direct Chirp 2 Luganda/Ganda
-    # transcription; this needs a service account, not a browser API key.
-    google_cloud_project: str | None = None
-    google_speech_service_account_json: str | None = None
-    google_speech_location: str = "us-central1"
-    google_speech_model: str = "chirp_2"
-
     max_context_lines: int = 6
     segment_timeout_seconds: int = 45
     cors_allow_origins: str = "*"

@@ -67,32 +67,11 @@ def test_default_transcribe_stays_qwen_without_openrouter_key():
 def test_model_registry_resolution():
     registry = importlib.import_module("app.services.model_registry")
     assert registry.resolve_transcribe("qwen3-asr")[0] == "openrouter"
-    assert registry.resolve_transcribe("google-chirp-2") == ("google", "chirp_2")
-    assert registry.resolve_transcribe("google-chirp-3") == ("google", "chirp_3")
     assert registry.resolve_transcribe("gpt-4o-transcribe") == registry.resolve_transcribe("qwen3-asr")
     assert registry.resolve_translate("deepseek-v4-flash")[0] == "openrouter"
     assert registry.resolve_translate("gemini-3.1-flash-lite")[1] == "google/gemini-3.1-flash-lite"
     assert registry.resolve_translate("") == registry.resolve_translate("deepseek-v4-flash")
     assert registry.resolve_translate("gpt-5.4-mini") == registry.resolve_translate("deepseek-v4-flash")
-
-
-def test_factory_wires_google_speech_transcriber(monkeypatch):
-    factory = importlib.import_module("app.services.factory")
-    openai_proc = importlib.import_module("app.services.openai_processor")
-    sentinel = object()
-    monkeypatch.setattr(factory, "GoogleSpeechTranscriber", lambda **_: sentinel)
-
-    processor = factory.build_processor(
-        _settings(
-            provider="openai",
-            openai_api_key="sk-openai",
-            google_cloud_project="tokyo-cinema-showtimes",
-            google_speech_service_account_json='{"type":"service_account"}',
-        )
-    )
-
-    assert isinstance(processor, openai_proc.OpenAIProcessor)
-    assert processor.google_transcriber is sentinel
 
 
 def test_openrouter_audio_format_mapping():
@@ -114,16 +93,6 @@ def test_openrouter_transcription_uses_multipart_file_upload():
         "language": "ja",
     }
     assert files == {"file": ("segment.wav", b"audio", "audio/wav")}
-
-
-def test_google_chirp_uses_dialect_aware_language_codes():
-    google_speech = importlib.import_module("app.services.google_speech_transcriber")
-
-    assert google_speech._google_language("ja") == "ja-JP"
-    assert google_speech._google_language("lg") == "lg-UG"
-    assert google_speech._google_language("ar-ps") == "ar-PS"
-    assert google_speech._google_language("he") == "iw-IL"
-    assert google_speech._google_location("chirp_3", "us-central1") == "us"
 
 
 def test_qwen_two_way_direction_heuristic():

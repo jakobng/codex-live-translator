@@ -5,8 +5,7 @@ primary_region = "nrt"  # Tokyo
 
 [env]
   FT_PROVIDER = "openai"
-  # Qwen3-ASR and DeepSeek need FT_OPENROUTER_API_KEY. Google Chirp models
-  # need FT_GOOGLE_CLOUD_PROJECT and FT_GOOGLE_SPEECH_SERVICE_ACCOUNT_JSON.
+  # Qwen3-ASR and DeepSeek need FT_OPENROUTER_API_KEY.
   # SQLite DB + audio archive live on the persistent volume mounted at /data.
   FT_DB_PATH = "/data/field_translator.db"
   FT_MEDIA_DIR = "/data/media"

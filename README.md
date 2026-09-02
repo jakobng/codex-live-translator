@@ -268,7 +268,6 @@ Per 8-hour day, dominated by transcription:
 | Pipeline | Model | ~ per hour | ~ per 8-hr day | Latency |
 | --- | --- | --- | --- | --- |
 | Chunked | `qwen3-asr-flash` (Qwen) | competitive* | ~$2–3* | ~3–6s |
-| Chunked | Google Chirp 2 / Chirp 3 | Google Cloud pricing | Google Cloud pricing | ~3–6s |
 | Realtime | realtime transcription | ~$1.00 | ~$8 | ~1–2s |
 
 \*Qwen is billed per token ($35/M input, $0 output); per-minute lands in the

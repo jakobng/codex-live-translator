@@ -12,7 +12,6 @@ from ..language_support import (
 from .model_registry import resolve_transcribe, resolve_translate
 from .openrouter_transcriber import audio_format, multipart_audio_request
 from .provider_base import ProcessedSegment, SegmentProcessor
-from .google_speech_transcriber import GoogleSpeechTranscriber
 
 
 class OpenAIProcessor(SegmentProcessor):
@@ -31,7 +30,6 @@ class OpenAIProcessor(SegmentProcessor):
         default_transcribe: str,
         default_translate: str,
         timeout_seconds: int,
-        google_transcriber: GoogleSpeechTranscriber | None = None,
     ) -> None:
         self.openai_api_key = openai_api_key
         self.openrouter_api_key = openrouter_api_key
@@ -39,7 +37,6 @@ class OpenAIProcessor(SegmentProcessor):
         self.default_transcribe = default_transcribe
         self.default_translate = default_translate
         self.timeout_seconds = timeout_seconds
-        self.google_transcriber = google_transcriber
 
     async def process(
         self,
@@ -101,15 +98,6 @@ class OpenAIProcessor(SegmentProcessor):
         provider, model = resolve_transcribe(transcribe_model or self.default_transcribe)
         if provider == "openrouter" and not self.openrouter_api_key:
             raise RuntimeError("Qwen transcription requires FT_OPENROUTER_API_KEY")
-        if provider == "google" and not self.google_transcriber:
-            raise RuntimeError("Google Chirp transcription requires Google Cloud credentials")
-        if provider == "google":
-            return await self.google_transcriber.transcribe(
-                audio_bytes=audio_bytes,
-                mime_type=mime_type,
-                source_lang=source_lang,
-                model=model,
-            )
         if provider == "openrouter":
             return await self._transcribe_openrouter(model, audio_bytes, mime_type, source_lang)
         return await self._transcribe_openai(
@@ -131,7 +119,7 @@ class OpenAIProcessor(SegmentProcessor):
         transcribe_lang = normalize_source_language_for_transcription(source_lang)
         if transcribe_lang:
             data["language"] = transcribe_lang
-        prompt = build_transcription_prompt(glossary_terms, source_lang)
+        prompt = build_transcription_prompt(glossary_terms)
         if prompt:
             data["prompt"] = prompt
         # Filename extension must match the real format or OpenAI rejects it.

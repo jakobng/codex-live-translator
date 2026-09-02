@@ -6,10 +6,9 @@ const REALTIME_PREVIEW_MIN_CHARS = 18;
 const VAD_SILENCE_THRESHOLD = 0.012;
 const VAD_SILENCE_DURATION_MS = 650;
 const VAD_MIN_CHUNK_MS = 3000;
-// Larger ceilings give the transcription model more context per request (better
-// accuracy on long monologues). VAD still ends a chunk early at a natural pause.
-const VAD_MAX_CHUNK_BALANCED = 18000;
-const VAD_MAX_CHUNK_LATENCY = 10000;
+// ponytail: bounded latency wins here; use Realtime when even 8s is too slow.
+const VAD_MAX_CHUNK_BALANCED = 12000;
+const VAD_MAX_CHUNK_LATENCY = 8000;
 // A chunk whose loudest moment never reaches this is treated as silence and is
 // not sent for transcription (prevents glossary/context hallucination on quiet).
 const SPEECH_RMS_THRESHOLD = 0.02;
@@ -142,7 +141,7 @@ const REALTIME_ROTATE_MS = 25 * 60 * 1000;
 let audioContext = null;
 let analyserNode = null;
 let levelAnimFrame = null;
-let wakeLockSentinel = null;
+const wakeLockState = { sentinel: null, request: null };
 let captionFontScale = parseFloat(localStorage.getItem("ft-font-scale") || "1.0");
 let connectionHealthy = true;
 let healthCheckInterval = null;
@@ -291,30 +290,17 @@ function getTranscribeModel() {
   return (els.transcribeModel && els.transcribeModel.value) || "";
 }
 
-function applyLanguageDefaultTranscribeModel() {
-  if (!els.sourceLang || !els.transcribeModel) {
-    return;
-  }
-  const source = (els.sourceLang.value || "").trim().toLowerCase();
-  const defaults = { ja: "google-chirp-3", lg: "google-chirp-2", "ar-ps": "google-chirp-3", he: "google-chirp-3" };
-  const defaultModel = defaults[source];
-  const shouldUseLanguageDefault =
-    Boolean(defaultModel) &&
-    ["", "qwen3-asr"].includes(els.transcribeModel.value);
-  if (shouldUseLanguageDefault) {
-    els.transcribeModel.value = defaultModel;
-    localStorage.setItem("ft-transcribe-model", els.transcribeModel.value);
-    setStatus(`Transcription: ${els.transcribeModel.options[els.transcribeModel.selectedIndex].text}`);
-  }
-}
-
 function getTranslateModel() {
   return (els.translateModel && els.translateModel.value) || "";
 }
 
 function restoreModelSelections() {
   const t = localStorage.getItem("ft-transcribe-model");
-  if (t && els.transcribeModel) {
+  if (
+    t &&
+    els.transcribeModel &&
+    [...els.transcribeModel.options].some((option) => option.value === t)
+  ) {
     els.transcribeModel.value = t;
   }
   const m = localStorage.getItem("ft-translate-model");
@@ -322,10 +308,13 @@ function restoreModelSelections() {
     els.translateModel.value = m;
   }
   const s = localStorage.getItem("ft-source-lang");
-  if (s && els.sourceLang) {
+  if (
+    s &&
+    els.sourceLang &&
+    [...els.sourceLang.options].some((option) => option.value === s)
+  ) {
     els.sourceLang.value = s;
   }
-  applyLanguageDefaultTranscribeModel();
 }
 
 function getTwoWayOtherLanguage() {
@@ -984,33 +973,42 @@ function getCurrentRMS() {
 
 // ── Wake Lock ────────────────────────────────────────────────────────
 
-async function acquireWakeLock() {
-  if (!("wakeLock" in navigator)) {
-    return;
-  }
-  try {
-    wakeLockSentinel = await navigator.wakeLock.request("screen");
-    wakeLockSentinel.addEventListener("release", () => {
-      wakeLockSentinel = null;
-      if (captureActive) {
-        acquireWakeLock();
-      }
-    });
-  } catch (err) {
-    console.warn("Wake lock failed", err);
-  }
-}
+const wakeLockWanted = () => captureActive || monitorActive;
 
-async function releaseWakeLock() {
-  if (wakeLockSentinel) {
-    try {
-      await wakeLockSentinel.release();
-    } catch {
-      /* already released */
-    }
-    wakeLockSentinel = null;
-  }
-}
+const acquireWakeLock = () =>
+  !wakeLockWanted() || document.visibilityState !== "visible"
+    ? Promise.resolve(null)
+    : wakeLockState.sentinel
+      ? Promise.resolve(wakeLockState.sentinel)
+      : wakeLockState.request
+        ? wakeLockState.request
+        : !("wakeLock" in navigator)
+          ? (console.warn("Screen wake lock is unavailable in this browser."), Promise.resolve(null))
+          : (wakeLockState.request = navigator.wakeLock
+              .request("screen")
+              .then((sentinel) =>
+                !wakeLockWanted() || document.visibilityState !== "visible"
+                  ? sentinel.release().then(() => null)
+                  : ((wakeLockState.sentinel = sentinel),
+                    sentinel.addEventListener("release", () =>
+                      wakeLockState.sentinel === sentinel
+                        ? ((wakeLockState.sentinel = null), acquireWakeLock())
+                        : null,
+                    ),
+                    sentinel),
+              )
+              .catch((error) => (console.warn("Wake lock failed", error), null))
+              .finally(() => {
+                wakeLockState.request = null;
+              }));
+
+const releaseWakeLock = () => {
+  const sentinel = wakeLockState.sentinel;
+  return wakeLockWanted()
+    ? acquireWakeLock()
+    : ((wakeLockState.sentinel = null),
+      sentinel ? sentinel.release().catch(() => null) : Promise.resolve(null));
+};
 
 // ── Monitor View ─────────────────────────────────────────────────────
 
@@ -1320,7 +1318,14 @@ function applyProfile(profile) {
   }
   // Only override the source language with a real language — never downgrade
   // the Japanese default back to "auto" from an older saved profile.
-  if (els.sourceLang && profile.source_lang && profile.source_lang !== "auto") {
+  if (
+    els.sourceLang &&
+    profile.source_lang &&
+    profile.source_lang !== "auto" &&
+    [...els.sourceLang.options].some(
+      (option) => option.value === profile.source_lang,
+    )
+  ) {
     els.sourceLang.value = profile.source_lang;
   }
   if (els.targetLang && profile.target_lang) {
@@ -1332,7 +1337,6 @@ function applyProfile(profile) {
   if (els.projectName && profile.name && !els.projectName.value.trim()) {
     els.projectName.value = profile.name;
   }
-  applyLanguageDefaultTranscribeModel();
   updateDirectionButton();
 }
 
@@ -2543,7 +2547,6 @@ if (els.conversationMode) {
 if (els.sourceLang) {
   els.sourceLang.addEventListener("change", () => {
     localStorage.setItem("ft-source-lang", els.sourceLang.value);
-    applyLanguageDefaultTranscribeModel();
     updateDirectionButton();
   });
 }
@@ -2667,11 +2670,7 @@ window.addEventListener("appinstalled", () => {
   setStatus("Installed. You can launch from your Android home screen.");
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && captureActive) {
-    acquireWakeLock();
-  }
-});
+document.addEventListener("visibilitychange", () => acquireWakeLock());
 
 if (navigator.mediaDevices) {
   navigator.mediaDevices.addEventListener("devicechange", enumerateAudioDevices);

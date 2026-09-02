@@ -9,7 +9,6 @@ TRANSCRIPTION_LANGUAGE_CODES = {
 }
 
 LANGUAGE_HINT_NAMES = {
-    "lg": "Luganda / Ganda",
     "ar-ps": "Palestinian Arabic",
     "he": "Hebrew",
     "nan": "Taiwanese Hokkien",
@@ -25,15 +24,8 @@ TWO_WAY_TARGET_PREFIX = "two-way-auto:"
 # so we keep the glossary compact rather than passing full freeform context.
 MAX_TRANSCRIPTION_PROMPT_CHARS = 900
 
-
-TRANSCRIPTION_PROMPT_LANGUAGE_HINTS = {
-    "lg": "The audio is Luganda, also called Ganda or Oluganda. Transcribe the Luganda as spoken.",
-}
-
-
 def build_transcription_prompt(
     glossary_terms: str | None,
-    source_lang: str | None = None,
 ) -> str:
     """Distil a glossary string into a compact prompt that biases the
     transcription model toward the shoot's proper nouns and jargon.
@@ -42,11 +34,8 @@ def build_transcription_prompt(
     returns a single trimmed line, capped so it stays within the model's small
     prompt budget. Returns an empty string when there is nothing useful to add.
     """
-    language_hint = TRANSCRIPTION_PROMPT_LANGUAGE_HINTS.get(
-        (source_lang or "").strip().lower(), ""
-    )
     if not glossary_terms:
-        return language_hint
+        return ""
     parts = [
         term.strip()
         for chunk in glossary_terms.replace("\n", ",").split(",")
@@ -54,10 +43,8 @@ def build_transcription_prompt(
         if term.strip()
     ]
     if not parts:
-        return language_hint
+        return ""
     joined = ", ".join(parts)
-    if language_hint:
-        joined = f"{language_hint} Terms: {joined}"
     if len(joined) > MAX_TRANSCRIPTION_PROMPT_CHARS:
         joined = joined[:MAX_TRANSCRIPTION_PROMPT_CHARS].rsplit(",", 1)[0].strip()
     return joined

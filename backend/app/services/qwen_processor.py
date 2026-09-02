@@ -93,7 +93,7 @@ class QwenProcessor(SegmentProcessor):
 
         # qwen3-asr-flash takes recognition context (names/jargon to bias toward)
         # in a system message — this is our glossary.
-        context_text = build_transcription_prompt(glossary_terms, source_lang)
+        context_text = build_transcription_prompt(glossary_terms)
         messages = [
             {
                 "role": "system",

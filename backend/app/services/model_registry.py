@@ -6,11 +6,8 @@ the app exposes in the field.
 
 # Transcription (speech -> text). Applies to the chunked pipeline; the realtime
 # WebRTC path always uses OpenAI.
-# One model per intended source-language family.
 TRANSCRIBE_MODELS: dict[str, tuple[str, str]] = {
     "qwen3-asr": ("openrouter", "qwen/qwen3-asr-flash-2026-02-10"),
-    "google-chirp-2": ("google", "chirp_2"),
-    "google-chirp-3": ("google", "chirp_3"),
 }
 
 # Translation (text -> target language).

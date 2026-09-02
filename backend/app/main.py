@@ -238,7 +238,7 @@ async def connect_realtime(request: RealtimeConnectRequest) -> PlainTextResponse
     transcribe_lang = normalize_source_language_for_transcription(source_lang)
     if transcribe_lang:
         transcription_config["language"] = transcribe_lang
-    glossary_prompt = build_transcription_prompt(request.glossary_terms, source_lang)
+    glossary_prompt = build_transcription_prompt(request.glossary_terms)
     if glossary_prompt:
         transcription_config["prompt"] = glossary_prompt
 
